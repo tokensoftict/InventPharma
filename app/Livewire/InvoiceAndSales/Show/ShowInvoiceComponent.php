@@ -36,15 +36,18 @@ class ShowInvoiceComponent extends Component
 
         if($this->invoice->online_order_status == "1" && ($this->invoice->status_id === status('Complete'))){
 
-            $order = _GET('view_order/'. $this->invoice->onliner_order_id);
+//            $order = _GET('view_order/'. $this->invoice->onliner_order_id);
+//
+//            if($order){
+//
+//               $this->onlinewaybill = $order['waybill'];
+//
+//               $this->onlineinvoice = $order['invoiceurl'];
+//
+//            }
 
-            if($order){
-
-               $this->onlinewaybill = $order['waybill'];
-
-               $this->onlineinvoice = $order['invoiceurl'];
-
-            }
+            $this->onlinewaybill = "";
+            $this->onlineinvoice = "";
 
         }
 
