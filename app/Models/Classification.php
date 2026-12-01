@@ -47,7 +47,7 @@ class Classification extends Model
         return [
             'id'=>$this->id,
             'name'=> $this->name,
-            'status'=>$this->status,
+            'status'=>$this->status ?? 1,
             'major_classification'=>$this->major_classification
         ];
     }

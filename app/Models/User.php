@@ -65,7 +65,7 @@ class User extends Authenticatable
             'email' => $this->email,
             'phone' => $this->phone,
             'username' => $this->username,
-            'status' => $this->status,
+            'status' => $this->status ?? 1,
             'usergroup_id' => $this->usergroup_id,
             'department_id' => $this->department_id,
         ];
