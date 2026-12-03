@@ -267,6 +267,14 @@ Route::middleware(['auth', 'app.active'])->group(function () {
                 Route::delete('{id}', ['as' => 'destroy', 'uses' => 'CustomerGroupController@destroy' , 'custom_label' => 'Delete Customer Type']);
             });
 
+            Route::prefix('opay_pos')->as('opay_pos.')->group(function () {
+                Route::get('', ['as' => 'index', 'uses' => 'OpayPosController@index', 'visible' => true, 'custom_label' => 'OPay POS Terminals']);
+                Route::get('list', ['as' => 'list', 'uses' => 'OpayPosController@listAll', 'custom_label' => 'List OPay POS Terminals']);
+                Route::get('create', ['as' => 'create', 'uses' => 'OpayPosController@create', 'custom_label' => 'Create OPay POS Terminal']);
+                Route::get('{id}/toggle', ['as' => 'toggle', 'uses' => 'OpayPosController@toggle', 'custom_label' => 'Toggle OPay POS Terminal']);
+                Route::put('{id}', ['as' => 'update', 'uses' => 'OpayPosController@update', 'custom_label' => 'Update OPay POS Terminal']);
+            });
+
             //            Route::prefix('prescribers')->as('prescribers.')->group(function () {
 //                Route::get('', ['as' => 'index', 'uses' => 'PrescriberController@index', 'visible' => true, 'custom_label'=>'Prescribers']);
 //                Route::get('create', ['as' => 'create', 'uses' => 'PrescriberController@create']);

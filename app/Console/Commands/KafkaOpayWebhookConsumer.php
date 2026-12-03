@@ -2,7 +2,9 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\KafkaAction;
 use App\Enums\KafkaTopics;
+use App\Services\Online\ProcessOpayTnTransactionService;
 use App\Services\Online\ProcessOpayWebhookService;
 use Carbon\Exceptions\Exception;
 use Illuminate\Console\Command;
@@ -25,7 +27,7 @@ class KafkaOpayWebhookConsumer extends Command
      *
      * @var string
      */
-    protected $description = 'Consume OPay webhook messages from Kafka and store them in opay_webhooks';
+    protected $description = 'Consume OPay webhook and TN transaction messages from Kafka';
 
     /**
      * Execute the console command.
@@ -40,10 +42,15 @@ class KafkaOpayWebhookConsumer extends Command
                     $body = $message->getBody();
 
                     if ($topic === KafkaTopics::OPAY_KAFKA_TOPIC && is_array($body)) {
-                        ProcessOpayWebhookService::handle($body);
+                        $action = $body['action'] ?? null;
+                        if ($action === KafkaAction::OPAY_TN_TRANSACTION) {
+                            ProcessOpayTnTransactionService::handle($body);
+                        } else {
+                            ProcessOpayWebhookService::handle($body);
+                        }
                     }
                 } catch (Throwable $e) {
-                    Log::error('[KafkaOpayWebhookConsumer] Error handling OPay webhook Kafka message: ' . $e->getMessage(), [
+                    Log::error('[KafkaOpayWebhookConsumer] Error handling OPay Kafka message: ' . $e->getMessage(), [
                         'topic' => method_exists($message, 'getTopicName') ? $message->getTopicName() : null,
                     ]);
                     report($e);

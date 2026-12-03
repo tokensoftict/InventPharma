@@ -16,6 +16,8 @@ import pty
 import time
 import tty
 
+import utils.transport
+import utils.session
 CODES = {"success": ("202", "Transaction Approved"), "cancel": ("201", "Transaction Cancelled"),
          "pending": ("203", "Transaction Pending"), "fail": ("205", "Transaction Failed")}
 orders = {}
