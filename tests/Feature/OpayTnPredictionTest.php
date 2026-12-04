@@ -74,10 +74,17 @@ class OpayTnPredictionTest extends TestCase
             $table->timestamps();
         });
 
+        Schema::create('statuses', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->timestamps();
+        });
+
         Schema::create('customers', function (Blueprint $table) {
             $table->id();
             $table->string('firstname')->nullable();
             $table->string('lastname')->nullable();
+            $table->decimal('credit_balance', 20, 2)->default(0);
             $table->timestamps();
         });
 
@@ -102,6 +109,9 @@ class OpayTnPredictionTest extends TestCase
             $table->string('invoice_number')->nullable();
             $table->string('department')->nullable();
             $table->unsignedBigInteger('customer_id')->nullable();
+            $table->unsignedBigInteger('payment_id')->nullable();
+            $table->unsignedBigInteger('status_id')->nullable();
+            $table->decimal('total_amount_paid', 20, 2)->default(0);
             $table->boolean('is_stock_exchange')->default(false);
             $table->string('invoice_type')->nullable();
             $table->timestamps();
@@ -110,8 +120,34 @@ class OpayTnPredictionTest extends TestCase
         Schema::create('creditpaymentlogs', function (Blueprint $table) {
             $table->id();
             $table->string('credit_number')->nullable();
-            $table->string('department')->nullable();
+            $table->unsignedBigInteger('payment_id')->nullable();
+            $table->unsignedBigInteger('user_id')->nullable();
+            $table->unsignedBigInteger('paymentmethod_id')->nullable();
             $table->unsignedBigInteger('customer_id')->nullable();
+            $table->unsignedBigInteger('paymentmethoditem_id')->nullable();
+            $table->string('invoicelog_type')->nullable();
+            $table->unsignedBigInteger('invoicelog_id')->nullable();
+            $table->decimal('amount', 20, 2)->default(0);
+            $table->string('department')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('customer_ledgers', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('payment_id')->nullable();
+            $table->unsignedBigInteger('invoice_id')->nullable();
+            $table->unsignedBigInteger('customer_id')->nullable();
+            $table->decimal('amount', 20, 2)->default(0);
+            $table->timestamps();
+        });
+
+        Schema::create('invoice_payment_approval_statuses', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('invoice_id')->nullable();
+            $table->unsignedBigInteger('payment_id')->nullable();
+            $table->string('type')->nullable();
+            $table->decimal('amount', 20, 2)->default(0);
+            $table->string('approval_status')->nullable();
             $table->timestamps();
         });
 
@@ -398,5 +434,107 @@ class OpayTnPredictionTest extends TestCase
         $this->assertSame($posItem->id, $tn->matched_payment_method_item_id);
         $this->assertSame(Creditpaymentlog::class, $tn->matched_invoice_type);
         $this->assertSame($creditLog->id, $tn->matched_invoice_id);
+    }
+
+    public function test_invoice_wipe_payment_deletes_payment_releases_opay_match_and_returns_invoice_to_draft(): void
+    {
+        $draftId = \Illuminate\Support\Facades\DB::table('statuses')->insertGetId(['name' => 'Draft']);
+        $paidId = \Illuminate\Support\Facades\DB::table('statuses')->insertGetId(['name' => 'Paid']);
+        \Illuminate\Support\Facades\Cache::flush();
+
+        $customer = \App\Models\Customer::create([
+            'firstname' => 'Test',
+            'lastname' => 'Customer',
+            'credit_balance' => -5000,
+        ]);
+
+        $inv = Invoice::create([
+            'invoice_number' => 'INV-WIPE-1',
+            'department' => 'wholesales',
+            'customer_id' => $customer->id,
+            'status_id' => $paidId,
+            'total_amount_paid' => 15000,
+        ]);
+
+        $payment = Payment::create([
+            'user_id' => $this->cashierWithPos->id,
+            'customer_id' => $customer->id,
+            'invoice_number' => 'INV-WIPE-1',
+            'invoice_type' => Invoice::class,
+            'invoice_id' => $inv->id,
+            'subtotal' => 15000,
+            'total_paid' => 15000,
+            'payment_date' => '2026-12-04',
+        ]);
+
+        $inv->update(['payment_id' => $payment->id]);
+
+        $item = Paymentmethoditem::create([
+            'user_id' => $this->cashierWithPos->id,
+            'customer_id' => $customer->id,
+            'payment_id' => $payment->id,
+            'paymentmethod_id' => 2,
+            'invoice_type' => Invoice::class,
+            'invoice_id' => $inv->id,
+            'amount' => 10000,
+            'payment_date' => '2026-12-04',
+        ]);
+
+        Creditpaymentlog::create([
+            'credit_number' => 'CR-WIPE-1',
+            'payment_id' => $payment->id,
+            'user_id' => $this->cashierWithPos->id,
+            'paymentmethod_id' => 4,
+            'customer_id' => $customer->id,
+            'invoicelog_type' => Invoice::class,
+            'invoicelog_id' => $inv->id,
+            'amount' => -5000,
+        ]);
+
+        \Illuminate\Support\Facades\DB::table('customer_ledgers')->insert([
+            'payment_id' => $payment->id,
+            'customer_id' => $customer->id,
+            'amount' => 10000,
+        ]);
+
+        \Illuminate\Support\Facades\DB::table('invoice_payment_approval_statuses')->insert([
+            'invoice_id' => $inv->id,
+            'payment_id' => $payment->id,
+            'type' => 'credit',
+            'amount' => 5000,
+            'approval_status' => 'pending',
+        ]);
+
+        $tn = OpayTnTransaction::create([
+            'pos_id' => $this->pos->id,
+            'user_id' => $this->cashierWithPos->id,
+            'pay_no' => 'PAYNO-WIPE-1',
+            'status' => 'SUCCESS',
+            'amount' => 10000,
+            'matched_payment_method_item_id' => $item->id,
+            'matched_payment_id' => $payment->id,
+            'matched_invoice_type' => Invoice::class,
+            'matched_invoice_id' => $inv->id,
+            'match_confidence' => 'high',
+            'matched_at' => now(),
+        ]);
+
+        $inv->wipePayment();
+
+        $inv->refresh();
+        $tn->refresh();
+        $customer->refresh();
+
+        $this->assertNull($inv->payment_id);
+        $this->assertSame(0.0, (float) $inv->total_amount_paid);
+        $this->assertSame($draftId, (int) $inv->status_id);
+        $this->assertNull(Payment::find($payment->id));
+        $this->assertSame(0, Paymentmethoditem::where('invoice_id', $inv->id)->count());
+        $this->assertSame(0, Creditpaymentlog::where('invoicelog_id', $inv->id)->count());
+        $this->assertSame(0, \Illuminate\Support\Facades\DB::table('customer_ledgers')->where('payment_id', $payment->id)->count());
+        $this->assertSame(0, \Illuminate\Support\Facades\DB::table('invoice_payment_approval_statuses')->where('invoice_id', $inv->id)->count());
+        $this->assertNull($tn->matched_payment_method_item_id);
+        $this->assertNull($tn->matched_payment_id);
+        $this->assertSame(0.0, (float) $customer->credit_balance);
     }
 }

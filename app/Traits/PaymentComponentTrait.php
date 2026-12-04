@@ -317,6 +317,7 @@ trait PaymentComponentTrait
 
         if ($this->opayPredictionPending) {
             $this->dispatch('opayPredictionStarted', [
+                'componentId' => $this->getId(),
                 'paymentId' => $this->opayPredictionPaymentId,
                 'redirectUrl' => $this->opayPredictionRedirectUrl,
                 'seconds' => 8,
@@ -342,6 +343,7 @@ trait PaymentComponentTrait
 
         if ($this->opayPredictionPending) {
             $this->dispatch('opayPredictionStarted', [
+                'componentId' => $this->getId(),
                 'paymentId' => $this->opayPredictionPaymentId,
                 'redirectUrl' => $this->opayPredictionRedirectUrl,
                 'seconds' => 8,

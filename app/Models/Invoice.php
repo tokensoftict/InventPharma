@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Class Invoice
@@ -503,6 +505,125 @@ class Invoice extends Model
         }
 
         return $query;
+    }
+
+    /**
+     * Delete all payment records, ledger entries, approval statuses, and credit logs
+     * associated with this invoice, release any OPay links, and return the invoice to Draft.
+     */
+    public function wipePayment(): self
+    {
+        return DB::transaction(function (): self {
+            $payments = Payment::query()
+                ->where(function ($q): void {
+                    $q->where(function ($iq): void {
+                        $iq->where('invoice_type', self::class)
+                            ->where('invoice_id', $this->id);
+                    });
+
+                    if (! empty($this->payment_id)) {
+                        $q->orWhere('id', $this->payment_id);
+                    }
+                })
+                ->get();
+
+            $paymentIds = $payments->pluck('id')->all();
+
+            if (Schema::hasTable('opay_tn_transactions') && Schema::hasColumn('opay_tn_transactions', 'matched_payment_method_item_id')) {
+                OpayTnTransaction::query()
+                    ->where(function ($q) use ($paymentIds): void {
+                        $q->where(function ($iq): void {
+                            $iq->where('matched_invoice_type', self::class)
+                                ->where('matched_invoice_id', $this->id);
+                        });
+                        if ($paymentIds !== []) {
+                            $q->orWhereIn('matched_payment_id', $paymentIds);
+                        }
+                    })
+                    ->update([
+                        'matched_payment_method_item_id' => null,
+                        'matched_payment_id' => null,
+                        'matched_invoice_type' => null,
+                        'matched_invoice_id' => null,
+                        'match_confidence' => null,
+                        'match_reason' => null,
+                        'matched_at' => null,
+                    ]);
+            }
+
+            if (Schema::hasTable('opay_payment_logs')) {
+                OpayPaymentLog::query()
+                    ->where(function ($q) use ($paymentIds): void {
+                        $q->where('invoice_id', $this->id);
+                        if ($paymentIds !== []) {
+                            $q->orWhereIn('payment_id', $paymentIds);
+                        }
+                    })
+                    ->update([
+                        'payment_id' => null,
+                        'paymentmethoditem_id' => null,
+                    ]);
+            }
+
+            if (Schema::hasTable('invoice_payment_approval_statuses')) {
+                InvoicePaymentApprovalStatus::query()
+                    ->where(function ($q) use ($paymentIds): void {
+                        $q->where('invoice_id', $this->id);
+                        if ($paymentIds !== []) {
+                            $q->orWhereIn('payment_id', $paymentIds);
+                        }
+                    })
+                    ->delete();
+            }
+
+            if (Schema::hasTable('creditpaymentlogs')) {
+                Creditpaymentlog::query()
+                    ->where(function ($q) use ($paymentIds): void {
+                        $q->where(function ($iq): void {
+                            $iq->where('invoicelog_type', self::class)
+                                ->where('invoicelog_id', $this->id);
+                        });
+                        if ($paymentIds !== []) {
+                            $q->orWhereIn('payment_id', $paymentIds);
+                        }
+                    })
+                    ->delete();
+            }
+
+            if (Schema::hasTable('customer_ledgers') && $paymentIds !== []) {
+                CustomerLedger::query()
+                    ->whereIn('payment_id', $paymentIds)
+                    ->delete();
+            }
+
+            foreach ($payments as $payment) {
+                $payment->paymentmethoditems()->delete();
+                $payment->delete();
+            }
+
+            if (Schema::hasTable('paymentmethoditems')) {
+                Paymentmethoditem::query()
+                    ->where('invoice_type', self::class)
+                    ->where('invoice_id', $this->id)
+                    ->delete();
+            }
+
+            $this->payment_id = null;
+            $this->total_amount_paid = 0;
+
+            $draftStatusId = status('Draft');
+            if ($draftStatusId !== null) {
+                $this->status_id = $draftStatusId;
+            }
+
+            $this->save();
+
+            if ($this->customer && method_exists($this->customer, 'updateCreditBalance')) {
+                $this->customer->updateCreditBalance();
+            }
+
+            return $this;
+        });
     }
 
     public function getSyncData(): array

@@ -142,10 +142,19 @@ class PaymentRepository
             $predictionResult = $predictionService->matchPayment($payment->id);
 
             if ($predictionResult['eligible'] && ! $predictionResult['all_matched']) {
-                MatchOpayTnTransactionJob::dispatch($payment->id)->delay(now()->addSeconds(20));
-
                 if (is_object($obj) && method_exists($obj, 'prepareOpayPredictionHold')) {
                     $obj->prepareOpayPredictionHold($payment, $predictionResult);
+                }
+
+                try {
+                    if (config('queue.default') !== 'database' || \Illuminate\Support\Facades\Schema::hasTable('jobs')) {
+                        MatchOpayTnTransactionJob::dispatch($payment->id)->delay(now()->addSeconds(20));
+                    }
+                } catch (\Throwable $queueEx) {
+                    \Illuminate\Support\Facades\Log::warning('OPay TN background retry job could not be queued', [
+                        'payment_id' => $payment->id,
+                        'error' => $queueEx->getMessage(),
+                    ]);
                 }
             }
         } catch (\Throwable $e) {

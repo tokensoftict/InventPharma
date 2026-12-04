@@ -276,23 +276,24 @@
                         </div>
                     @endif
 
-                    <button id="savePaymentBtn" wire:click="savePayment" wire:target="savePayment" wire:loading.attr="disabled"
-                            {{ ($this->btnEnabled === true && !$opayPredictionPending) ? '' : 'disabled="disabled"' }}
-                            class="btn pay-save w-100 mt-4">
-                        <span id="savePaymentBtnLabel">
-                            @if($opayPredictionPending)
-                                Predicting OPay Match... 8s
-                            @else
-                                Save Payment
-                            @endif
-                        </span>
-                        <i id="savePaymentBtnIcon" wire:loading.remove wire:target="savePayment" class="fa fa-check ms-1 {{ $opayPredictionPending ? 'd-none' : '' }}"></i>
-                        <span id="savePaymentBtnSpinner" wire:loading.class.remove="d-none" wire:target="savePayment" class="spinner-border spinner-border-sm ms-2 {{ $opayPredictionPending ? '' : 'd-none' }}" role="status"></span>
+                    <button id="savePaymentBtn" data-opay-save-btn="{{ $this->getId() }}" wire:click="savePayment" wire:target="savePayment" wire:loading.attr="disabled"
+                            {{ $this->btnEnabled === true ? '' : 'disabled="disabled"' }}
+                            class="btn pay-save w-100 mt-4 {{ $opayPredictionPending ? 'd-none' : '' }}">
+                        Save Payment
+                        <i wire:loading.remove wire:target="savePayment" class="fa fa-check ms-1"></i>
+                        <span wire:loading wire:target="savePayment" class="spinner-border spinner-border-sm ms-2" role="status"></span>
                     </button>
-                    <div id="opayPredictionSkipWrap" class="text-center mt-2 {{ $opayPredictionPending ? '' : 'd-none' }}" wire:ignore>
-                        <button type="button" id="opayPredictionSkipBtn" class="btn btn-link btn-sm text-muted text-decoration-underline p-0">
-                            Continue without waiting (background matching active)
+                    <div id="opayCountdownBox-{{ $this->getId() }}" class="mt-4 {{ $opayPredictionPending ? '' : 'd-none' }}" wire:ignore>
+                        <button type="button" id="opayCountdownBtn-{{ $this->getId() }}" disabled class="btn pay-save w-100">
+                            <span id="savePaymentBtnLabel-{{ $this->getId() }}">Predicting OPay Match... 8s</span>
+                            <i id="savePaymentBtnIcon-{{ $this->getId() }}" class="fa fa-check ms-1 d-none"></i>
+                            <span id="savePaymentBtnSpinner-{{ $this->getId() }}" class="spinner-border spinner-border-sm ms-2" role="status"></span>
                         </button>
+                        <div id="opayPredictionSkipWrap-{{ $this->getId() }}" class="text-center mt-2">
+                            <button type="button" id="opayPredictionSkipBtn-{{ $this->getId() }}" class="btn btn-link btn-sm text-muted text-decoration-underline p-0">
+                                Continue without waiting (background matching active)
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -437,8 +438,10 @@
         }
 
         (function initOpayPredictionCountdown() {
-            if (window.__opayPredictionCountdownBound) return;
-            window.__opayPredictionCountdownBound = true;
+            const cid = @js($this->getId());
+            const guardKey = '__opayPredBound_' + cid;
+            if (window[guardKey]) return;
+            window[guardKey] = true;
 
             let timer = null;
 
@@ -450,17 +453,23 @@
             }
 
             window.addEventListener('opayPredictionStarted', (e) => {
-                stopTimer();
                 const detail = Array.isArray(e.detail) ? (e.detail[0] || {}) : (e.detail || {});
+                if (detail.componentId && detail.componentId !== cid) return;
+
+                stopTimer();
                 let remaining = parseInt(detail.seconds || 8, 10);
 
-                const btn = document.getElementById('savePaymentBtn');
-                const label = document.getElementById('savePaymentBtnLabel');
-                const icon = document.getElementById('savePaymentBtnIcon');
-                const spinner = document.getElementById('savePaymentBtnSpinner');
-                const skipWrap = document.getElementById('opayPredictionSkipWrap');
-                const skipBtn = document.getElementById('opayPredictionSkipBtn');
+                const saveBtn = document.querySelector('[data-opay-save-btn="' + cid + '"]');
+                const box = document.getElementById('opayCountdownBox-' + cid);
+                const btn = document.getElementById('opayCountdownBtn-' + cid);
+                const label = document.getElementById('savePaymentBtnLabel-' + cid);
+                const icon = document.getElementById('savePaymentBtnIcon-' + cid);
+                const spinner = document.getElementById('savePaymentBtnSpinner-' + cid);
+                const skipWrap = document.getElementById('opayPredictionSkipWrap-' + cid);
+                const skipBtn = document.getElementById('opayPredictionSkipBtn-' + cid);
 
+                if (saveBtn) saveBtn.classList.add('d-none');
+                if (box) box.classList.remove('d-none');
                 if (btn) btn.disabled = true;
                 if (icon) icon.classList.add('d-none');
                 if (spinner) spinner.classList.remove('d-none');
