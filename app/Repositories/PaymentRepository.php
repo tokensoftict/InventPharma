@@ -7,6 +7,7 @@ use App\Enums\InvoicePaymentApprovalTypeStatusEnum;
 use App\Livewire\InvoiceAndSales\Cheque\ChequePaymentApprovalDialog;
 use App\Livewire\InvoiceAndSales\Credit\CreditPaymentApprovalDialog;
 use App\Jobs\AddLogToCustomerLedger;
+use App\Jobs\MatchOpayTnTransactionJob;
 use App\Models\Creditpaymentlog;
 use App\Models\Customerdeposit;
 use App\Models\CustomerLedger;
@@ -15,6 +16,7 @@ use App\Models\OpayPaymentLog;
 use App\Models\Payment;
 use App\Models\Paymentmethoditem;
 use App\Services\Online\ProcessOrderService;
+use App\Services\Payment\OpayTnPredictionService;
 use Carbon\Carbon;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -133,6 +135,24 @@ class PaymentRepository
                 'transaction_date' => $payment->payment_date,
                 'user_id' => auth()->id(),
             ]));
+        }
+
+        try {
+            $predictionService = app(OpayTnPredictionService::class);
+            $predictionResult = $predictionService->matchPayment($payment->id);
+
+            if ($predictionResult['eligible'] && ! $predictionResult['all_matched']) {
+                MatchOpayTnTransactionJob::dispatch($payment->id)->delay(now()->addSeconds(20));
+
+                if (is_object($obj) && method_exists($obj, 'prepareOpayPredictionHold')) {
+                    $obj->prepareOpayPredictionHold($payment, $predictionResult);
+                }
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('OPay TN predictive match failed during addPayment', [
+                'payment_id' => $payment->id,
+                'error' => $e->getMessage(),
+            ]);
         }
 
         return $payment;
@@ -329,6 +349,9 @@ class PaymentRepository
                     'amount' => -($method['amount']),
                     'payment_date' => $data['payment_date']
                 ];
+                if (\Illuminate\Support\Facades\Schema::hasColumn('creditpaymentlogs', 'department')) {
+                    $credit['department'] = 'wholesales';
+                }
             }
 
             if($method['paymentmethod_id'] == "5")
@@ -542,6 +565,7 @@ class PaymentRepository
                     $payment_data_items[] = [
                         'amount' => $split_payment['amount'],
                         'paymentmethod_id' => $key,
+                        'bank_account_id' => !empty($split_payment['bank_account_id']) ? (int) $split_payment['bank_account_id'] : null,
                         'payment_info' => json_encode($paymentInfo),
                     ];
                 }
@@ -651,6 +675,9 @@ class PaymentRepository
             if (\Illuminate\Support\Facades\Schema::hasColumn('creditpaymentlogs', 'description')) {
                 $creditPayload['description'] = !empty($obj->description) ? trim((string) $obj->description) : null;
             }
+            if (\Illuminate\Support\Facades\Schema::hasColumn('creditpaymentlogs', 'department')) {
+                $creditPayload['department'] = 'wholesales';
+            }
 
             $credit = Creditpaymentlog::create($creditPayload);
 
@@ -659,6 +686,7 @@ class PaymentRepository
                 'customer_id' => $obj->customer_id,
                 'subtotal' => $obj->sub_total,
                 'payment_date' => dailyDate(),
+                'department' => 'wholesales',
                 'invoice_number' =>  $credit->credit_number,
                 'invoice_type' => Creditpaymentlog::class,
                 'invoice_id' =>  $credit->id
@@ -695,7 +723,9 @@ class PaymentRepository
 
             $this->completePayment($obj,$payment->id);
 
-            $obj->dispatch('openPaymentPage', ['link'=>route('payment.show',$payment->id)]);
+            if (! (is_object($obj) && property_exists($obj, 'opayPredictionPending') && $obj->opayPredictionPending)) {
+                $obj->dispatch('openPaymentPage', ['link'=>route('payment.show',$payment->id)]);
+            }
         });
     }
 
@@ -708,6 +738,10 @@ class PaymentRepository
             $in = Invoice::find($obj->invoice->id);
             $in->online_order_debit = 0;
             $in->update();
+        }
+
+        if (is_object($obj) && property_exists($obj, 'opayPredictionPending') && $obj->opayPredictionPending) {
+            return;
         }
 
         if(session()->get('current_route') == "payment.create"){

@@ -5,8 +5,10 @@ use App\Models\Creditpaymentlog;
 use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\OpayPaymentLog;
+use App\Models\Payment;
 use App\Repositories\InvoiceRepository;
 use App\Repositories\PaymentRepository;
+use App\Services\Payment\OpayTnPredictionService;
 use Illuminate\Support\Facades\DB;
 use App\Traits\LivewireAlert;
 
@@ -43,6 +45,16 @@ trait PaymentComponentTrait
     public String $change;
 
     public bool $isInvoice = false;
+
+    public bool $opayPredictionPending = false;
+
+    public ?int $opayPredictionPaymentId = null;
+
+    public ?string $opayPredictionRedirectUrl = null;
+
+    public string $opayPredictionDispatchMode = 'redirect';
+
+    public string $opayPredictionStatus = '';
 
     public String $sub_total;
 
@@ -300,9 +312,18 @@ trait PaymentComponentTrait
             if($this->invoice->in_department == "retail" && $filterChequeAndCredit === 0){
                 $this->invoice->status_id = status('Complete');
                 $this->invoice->update();
-                return redirect()->route(type().'view', $this->invoice->id);
             }
         });
+
+        if ($this->opayPredictionPending) {
+            $this->dispatch('opayPredictionStarted', [
+                'paymentId' => $this->opayPredictionPaymentId,
+                'redirectUrl' => $this->opayPredictionRedirectUrl,
+                'seconds' => 8,
+            ]);
+
+            return null;
+        }
 
         return redirect()->route(type().'view', $this->invoice->id);
     }
@@ -318,6 +339,83 @@ trait PaymentComponentTrait
         DB::transaction(function(){
             $this->paymentRepository->saveCreditPayment($this);
         });
+
+        if ($this->opayPredictionPending) {
+            $this->dispatch('opayPredictionStarted', [
+                'paymentId' => $this->opayPredictionPaymentId,
+                'redirectUrl' => $this->opayPredictionRedirectUrl,
+                'seconds' => 8,
+            ]);
+        }
+    }
+
+    public function prepareOpayPredictionHold(Payment $payment, array $result) : void
+    {
+        $this->opayPredictionPending = true;
+        $this->opayPredictionPaymentId = $payment->id;
+        $this->opayPredictionStatus = 'checking';
+
+        if ($payment->invoice_type === Creditpaymentlog::class) {
+            $this->opayPredictionRedirectUrl = route('payment.show', $payment->id);
+            $this->opayPredictionDispatchMode = 'openPaymentPage';
+            return;
+        }
+
+        if (session()->get('current_route') === 'payment.create') {
+            $this->opayPredictionRedirectUrl = route('payment.show', $payment->id);
+            $this->opayPredictionDispatchMode = 'openPaymentPage';
+            return;
+        }
+
+        $this->opayPredictionRedirectUrl = route(type().'view', $this->invoice->id);
+        $this->opayPredictionDispatchMode = 'redirect';
+    }
+
+    public function checkOpayPredictionMatch() : array
+    {
+        if (! $this->opayPredictionPaymentId) {
+            return ['matched' => false, 'redirect_url' => $this->opayPredictionRedirectUrl];
+        }
+
+        $result = app(OpayTnPredictionService::class)->matchPayment($this->opayPredictionPaymentId);
+
+        if ($result['all_matched']) {
+            $this->opayPredictionStatus = 'matched';
+            $this->opayPredictionPending = false;
+
+            return [
+                'matched' => true,
+                'redirect_url' => $this->opayPredictionRedirectUrl,
+            ];
+        }
+
+        return [
+            'matched' => false,
+            'matched_count' => $result['matched_count'],
+            'total_eligible' => $result['total_eligible'],
+            'redirect_url' => $this->opayPredictionRedirectUrl,
+        ];
+    }
+
+    public function finishOpayPrediction(bool $timedOut = true)
+    {
+        $redirectUrl = $this->opayPredictionRedirectUrl;
+        $dispatchMode = $this->opayPredictionDispatchMode;
+
+        $this->opayPredictionPending = false;
+        $this->opayPredictionStatus = $timedOut ? 'timeout' : 'matched';
+
+        if ($dispatchMode === 'openPaymentPage' && $redirectUrl) {
+            $this->dispatch('openPaymentPage', ['link' => $redirectUrl]);
+            return null;
+        }
+
+        if ($redirectUrl) {
+            return redirect()->to($redirectUrl);
+        }
+
+        $this->dispatch('refreshBrowser', []);
+        return null;
     }
 
     public function saveDepositPayment() : void

@@ -6,6 +6,7 @@ use App\Enums\KafkaAction;
 use App\Models\OpayPaymentLog;
 use App\Models\OpayPosTerminal;
 use App\Models\OpayTnTransaction;
+use App\Services\Payment\OpayTnPredictionService;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Throwable;
@@ -81,10 +82,21 @@ class ProcessOpayTnTransactionService
             'raw_payload' => $rawPayload,
         ];
 
-        return OpayTnTransaction::updateOrCreate(
+        $tnRecord = OpayTnTransaction::updateOrCreate(
             ['pay_no' => $payNo],
             $attributes,
         );
+
+        try {
+            app(OpayTnPredictionService::class)->matchTnTransaction($tnRecord);
+        } catch (Throwable $e) {
+            Log::warning('OPay TN predictive match failed during Kafka ingest', [
+                'pay_no' => $payNo,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        return $tnRecord;
     }
 
     private static function resolvePosTerminal(?int $posLocalId, ?string $sn, ?string $tn): ?OpayPosTerminal

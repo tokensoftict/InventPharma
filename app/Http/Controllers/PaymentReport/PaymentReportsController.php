@@ -293,4 +293,25 @@ class PaymentReportsController extends Controller
         return setPageContent('reports.payment.opaypaymentreport', $data);
     }
 
+    public function daily_reconciliation()
+    {
+        return setPageContent('reports.payment.daily_reconciliation', [
+            'title' => 'Daily Payment Reconciliation',
+            'subtitle' => 'Reconcile Invoice Payments, Credit Sales, Refunds, and Credit Repayments by Department, Cashier & Account',
+        ]);
+    }
+
+    public function save_daily_reconciliation()
+    {
+        return redirect()->route('reports.payment.daily_reconciliation');
+    }
+
+    public function account_reconciliation_report()
+    {
+        return setPageContent('reports.payment.account_reconciliation_report', [
+            'title' => 'Account Reconciliation Report',
+            'subtitle' => 'Query and Review Saved Daily Account Reconciliations (Expected vs Actual & Variances)',
+        ]);
+    }
+
 }

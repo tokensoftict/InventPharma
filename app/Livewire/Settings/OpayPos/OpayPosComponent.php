@@ -5,6 +5,7 @@ namespace App\Livewire\Settings\OpayPos;
 use App\Models\OpayPosTerminal;
 use App\Models\User;
 use App\Traits\SimpleComponentTrait;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Livewire\Component;
 
@@ -96,6 +97,16 @@ class OpayPosComponent extends Component
         abort(403, 'OPay POS terminals cannot be deleted. Use Enable/Disable instead.');
     }
 
+    public function detachCashier(int $id): void
+    {
+        $terminal = OpayPosTerminal::findOrFail($id);
+        $terminal->user_id = null;
+        $terminal->save();
+
+        $this->dispatch('refreshData', []);
+        $this->dispatch(':refresh');
+    }
+
     public function render()
     {
         return view('livewire.settings.opay-pos.opay-pos-component');
@@ -105,6 +116,7 @@ class OpayPosComponent extends Component
     {
         return User::query()
             ->where('status', 1)
+            ->when(Schema::hasColumn('users', 'is_cashier'), fn ($q) => $q->where('is_cashier', true))
             ->orderBy('name')
             ->get(['id', 'name'])
             ->toArray();
@@ -135,12 +147,17 @@ class OpayPosComponent extends Component
             $compositeUnique->ignore($ignoreId);
         }
 
+        $userExistsRule = Rule::exists('users', 'id')->where('status', 1);
+        if (Schema::hasColumn('users', 'is_cashier')) {
+            $userExistsRule->where('is_cashier', true);
+        }
+
         return [
             'formData.name' => ['required', 'string', 'min:2', 'max:120'],
             'formData.merchant_id' => ['required', 'string', 'max:64'],
             'formData.sn' => ['required', 'string', 'max:64', $snUnique],
             'formData.tn' => ['required', 'regex:/^6\d{9}$/', $compositeUnique],
-            'formData.user_id' => ['required', 'integer', Rule::exists('users', 'id')->where('status', 1)],
+            'formData.user_id' => [$ignoreId === null ? 'required' : 'nullable', 'integer', $userExistsRule],
             'formData.notes' => ['nullable', 'string', 'max:1000'],
         ];
     }

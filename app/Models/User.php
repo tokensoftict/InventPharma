@@ -22,6 +22,7 @@ class User extends Authenticatable
         'email_verified_at' => 'datetime',
         'usergroup_id' => 'int',
         'status' => 'bool',
+        'is_cashier' => 'bool',
         'department_id' => 'int'
     ];
 
@@ -37,6 +38,7 @@ class User extends Authenticatable
         'password',
         'usergroup_id',
         'status',
+        'is_cashier',
         'phone',
         'username',
         'department_id',
@@ -55,6 +57,11 @@ class User extends Authenticatable
     public function usergroup()
     {
         return $this->belongsTo(Usergroup::class);
+    }
+
+    public function scopeCashiers($query)
+    {
+        return $query->where('is_cashier', true);
     }
 
     public function getBulkPushData(): array

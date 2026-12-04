@@ -100,14 +100,23 @@ class OpayPosAndTnTransactionTest extends TestCase
         $this->artisan('migrate', [
             '--path' => 'database/migrations/2026_12_03_180001_create_opay_tn_transactions_table.php',
         ]);
+        $this->artisan('migrate', [
+            '--path' => 'database/migrations/2026_12_04_124000_add_is_cashier_to_users_table.php',
+        ]);
+        $this->artisan('migrate', [
+            '--path' => 'database/migrations/2026_12_04_134500_make_user_id_nullable_on_opay_pos_terminals_table.php',
+        ]);
 
         \Junges\Kafka\Facades\Kafka::fake();
 
         $this->userA = new User();
-        $this->userA->forceFill(['name' => 'Cashier Alice', 'email' => 'alice@test.local', 'status' => 1])->save();
+        $this->userA->forceFill(['name' => 'Cashier Alice', 'email' => 'alice@test.local', 'status' => 1, 'is_cashier' => true])->save();
 
         $this->userB = new User();
-        $this->userB->forceFill(['name' => 'Cashier Bob', 'email' => 'bob@test.local', 'status' => 1])->save();
+        $this->userB->forceFill(['name' => 'Cashier Bob', 'email' => 'bob@test.local', 'status' => 1, 'is_cashier' => true])->save();
+
+        $nonCashier = new User();
+        $nonCashier->forceFill(['name' => 'Store Manager', 'email' => 'manager@test.local', 'status' => 1, 'is_cashier' => false])->save();
     }
 
     public function test_pos_routes_have_no_delete_route_and_model_forbids_deletion(): void
@@ -137,14 +146,17 @@ class OpayPosAndTnTransactionTest extends TestCase
     {
         Kafka::fake();
 
-        // Validation rejects bad TN and missing user
+        // Validation rejects bad TN, missing user, and non-cashier user
+        $nonCashierId = User::where('name', 'Store Manager')->value('id');
         Livewire::test(OpayPosComponent::class)
             ->call('new')
+            ->assertSee('Cashier Alice')
+            ->assertDontSee('Store Manager')
             ->set('formData.name', 'POS 1')
             ->set('formData.merchant_id', '256622040884148')
             ->set('formData.sn', 'SN-100')
             ->set('formData.tn', '12345')
-            ->set('formData.user_id', '')
+            ->set('formData.user_id', $nonCashierId)
             ->call('save')
             ->assertHasErrors(['formData.tn', 'formData.user_id']);
 
@@ -192,6 +204,21 @@ class OpayPosAndTnTransactionTest extends TestCase
             ->assertHasNoErrors();
 
         $this->assertSame($this->userB->id, $pos->fresh()->user_id);
+
+        // Detach cashier clears user_id and pushes UPDATE_OPAY_POS with local_user_id = null
+        Livewire::test(OpayPosComponent::class)
+            ->call('detachCashier', $pos->id)
+            ->assertHasNoErrors();
+
+        $this->assertNull($pos->fresh()->user_id);
+
+        Kafka::assertPublishedOn(
+            KafkaTopics::GENERAL,
+            null,
+            fn (Message $m): bool => ($m->getBody()['action'] ?? null) === KafkaAction::UPDATE_OPAY_POS
+                && array_key_exists('local_user_id', $m->getBody()[0]['data'] ?? [])
+                && $m->getBody()[0]['data']['local_user_id'] === null
+        );
 
         // Sync command pushes all terminals
         $this->artisan('app:sync-opay-pos')->assertSuccessful();

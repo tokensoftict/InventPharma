@@ -277,12 +277,23 @@
                     @endif
 
                     <button id="savePaymentBtn" wire:click="savePayment" wire:target="savePayment" wire:loading.attr="disabled"
-                            {{ $this->btnEnabled === true ? '' : 'disabled="disabled"' }}
+                            {{ ($this->btnEnabled === true && !$opayPredictionPending) ? '' : 'disabled="disabled"' }}
                             class="btn pay-save w-100 mt-4">
-                        Save Payment
-                        <i wire:loading.remove wire:target="savePayment" class="fa fa-check ms-1"></i>
-                        <span wire:loading wire:target="savePayment" class="spinner-border spinner-border-sm ms-2" role="status"></span>
+                        <span id="savePaymentBtnLabel">
+                            @if($opayPredictionPending)
+                                Predicting OPay Match... 8s
+                            @else
+                                Save Payment
+                            @endif
+                        </span>
+                        <i id="savePaymentBtnIcon" wire:loading.remove wire:target="savePayment" class="fa fa-check ms-1 {{ $opayPredictionPending ? 'd-none' : '' }}"></i>
+                        <span id="savePaymentBtnSpinner" wire:loading.class.remove="d-none" wire:target="savePayment" class="spinner-border spinner-border-sm ms-2 {{ $opayPredictionPending ? '' : 'd-none' }}" role="status"></span>
                     </button>
+                    <div id="opayPredictionSkipWrap" class="text-center mt-2 {{ $opayPredictionPending ? '' : 'd-none' }}" wire:ignore>
+                        <button type="button" id="opayPredictionSkipBtn" class="btn btn-link btn-sm text-muted text-decoration-underline p-0">
+                            Continue without waiting (background matching active)
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -424,5 +435,86 @@
                 },
             };
         }
+
+        (function initOpayPredictionCountdown() {
+            if (window.__opayPredictionCountdownBound) return;
+            window.__opayPredictionCountdownBound = true;
+
+            let timer = null;
+
+            function stopTimer() {
+                if (timer) {
+                    clearInterval(timer);
+                    timer = null;
+                }
+            }
+
+            window.addEventListener('opayPredictionStarted', (e) => {
+                stopTimer();
+                const detail = Array.isArray(e.detail) ? (e.detail[0] || {}) : (e.detail || {});
+                let remaining = parseInt(detail.seconds || 8, 10);
+
+                const btn = document.getElementById('savePaymentBtn');
+                const label = document.getElementById('savePaymentBtnLabel');
+                const icon = document.getElementById('savePaymentBtnIcon');
+                const spinner = document.getElementById('savePaymentBtnSpinner');
+                const skipWrap = document.getElementById('opayPredictionSkipWrap');
+                const skipBtn = document.getElementById('opayPredictionSkipBtn');
+
+                if (btn) btn.disabled = true;
+                if (icon) icon.classList.add('d-none');
+                if (spinner) spinner.classList.remove('d-none');
+                if (skipWrap) skipWrap.classList.remove('d-none');
+                if (label) label.textContent = 'Predicting OPay Match... ' + remaining + 's';
+
+                if (skipBtn) {
+                    skipBtn.onclick = function () {
+                        stopTimer();
+                        if (label) label.textContent = 'Continuing (matching in background)...';
+                        @this.call('finishOpayPrediction', true);
+                    };
+                }
+
+                let checking = false;
+                timer = setInterval(async () => {
+                    remaining -= 1;
+                    if (remaining > 0 && label) {
+                        label.textContent = 'Predicting OPay Match... ' + remaining + 's';
+                    }
+
+                    if (!checking && (remaining % 2 === 0 || remaining <= 0)) {
+                        checking = true;
+                        try {
+                            const res = await @this.call('checkOpayPredictionMatch');
+                            if (res && res.matched) {
+                                stopTimer();
+                                if (btn) {
+                                    btn.classList.remove('pay-save');
+                                    btn.classList.add('btn-success');
+                                }
+                                if (spinner) spinner.classList.add('d-none');
+                                if (icon) icon.classList.remove('d-none');
+                                if (skipWrap) skipWrap.classList.add('d-none');
+                                if (label) label.textContent = 'OPay Payment Matched!';
+                                setTimeout(() => {
+                                    @this.call('finishOpayPrediction', false);
+                                }, 500);
+                                return;
+                            }
+                        } catch (err) {
+                            // Ignore transient poll error and let countdown/background finish.
+                        } finally {
+                            checking = false;
+                        }
+                    }
+
+                    if (remaining <= 0) {
+                        stopTimer();
+                        if (label) label.textContent = 'Continuing (matching in background)...';
+                        @this.call('finishOpayPrediction', true);
+                    }
+                }, 1000);
+            });
+        })();
     </script>
 </div>

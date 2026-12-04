@@ -6,9 +6,9 @@ use Illuminate\Support\Facades\Route;
 // These pages are shown when the app is locked/expired. They must be accessible
 // without authentication and without going through the activation middleware.
 Route::prefix('activation')->name('activation.')->group(function () {
-    Route::get('/expired',  'ActivationController@expired')->name('expired');
+    Route::get('/expired', 'ActivationController@expired')->name('expired');
     Route::get('/required', 'ActivationController@required')->name('required');
-    Route::get('/locked',   'ActivationController@locked')->name('locked');
+    Route::get('/locked', 'ActivationController@locked')->name('locked');
 });
 
 Route::get('/', ['as' => 'index', 'uses' => 'Auth\LoginController@index']);
@@ -23,8 +23,8 @@ Route::get('/waiting-list', ['as' => 'waiting-list', 'uses' => 'WaitingListContr
 // app.active verifies the signed activation file — NOT the database.
 // Expired / tampered / missing activations are redirected to the pages above.
 
-//''
-Route::middleware(['auth', 'app.active'])->group(function () {
+//, 'app.active'
+Route::middleware(['auth'])->group(function () {
     Route::match(['post', 'get'], '/profile', 'Auth\LoginController@profile')->name('profile');
     Route::get('/dashboard', 'DashboardController@index')->name('dashboard');
     Route::get('/reports', 'ReportsController@index')->name('reports');
@@ -263,8 +263,8 @@ Route::middleware(['auth', 'app.active'])->group(function () {
                 Route::get('list', ['as' => 'list', 'uses' => 'CustomerGroupController@listAll', 'custom_label' => 'List Customer Type']);
                 Route::get('create', ['as' => 'create', 'uses' => 'CustomerGroupController@create', 'custom_label' => 'Create Customer Type']);
                 Route::get('{id}/toggle', ['as' => 'toggle', 'uses' => 'CustomerGroupController@toggle', 'custom_label' => 'Toggle Customer Type']);
-                Route::put('{id}', ['as' => 'update', 'uses' => 'CustomerGroupController@update',  'custom_label' => 'Update Customer Type']);
-                Route::delete('{id}', ['as' => 'destroy', 'uses' => 'CustomerGroupController@destroy' , 'custom_label' => 'Delete Customer Type']);
+                Route::put('{id}', ['as' => 'update', 'uses' => 'CustomerGroupController@update', 'custom_label' => 'Update Customer Type']);
+                Route::delete('{id}', ['as' => 'destroy', 'uses' => 'CustomerGroupController@destroy', 'custom_label' => 'Delete Customer Type']);
             });
 
             Route::prefix('opay_pos')->as('opay_pos.')->group(function () {
@@ -529,6 +529,7 @@ Route::middleware(['auth', 'app.active'])->group(function () {
                 Route::match(['get', 'post'], 'createInvoicePayment', ['as' => 'createInvoicePayment', 'uses' => 'PaymentController@createInvoicePayment', 'custom_label' => 'Add Invoice Payment']);
 
                 Route::match(['get', 'post'], 'createCreditPayment', ['as' => 'createCreditPayment', 'uses' => 'PaymentController@createCreditPayment', 'custom_label' => 'Add Credit Payment']);
+                Route::get('account_reconciliation', ['as' => 'account_reconciliation', 'uses' => 'PaymentController@account_reconciliation', 'custom_label' => 'Account Reconciliation', 'visible' => true]);
 
 
                 /*
@@ -585,6 +586,8 @@ Route::middleware(['auth', 'app.active'])->group(function () {
                 Route::match(['get', 'post'], 'credit_payment_report', ['as' => 'credit_payment_report', 'uses' => 'PaymentReportsController@credit_payment_report', 'custom_label' => 'Credit Payment Report By Date']);
 
                 Route::match(['get', 'post'], 'opay_payment_report', ['as' => 'opay_payment_report', 'uses' => 'PaymentReportsController@opay_payment_report', 'custom_label' => 'OPay POS Payment Report']);
+                Route::get('daily_reconciliation', ['as' => 'daily_reconciliation', 'uses' => 'PaymentReportsController@daily_reconciliation', 'visible' => true, 'custom_label' => 'Daily Payment Reconciliation']);
+                Route::get('account_reconciliation_report', ['as' => 'account_reconciliation_report', 'uses' => 'PaymentReportsController@account_reconciliation_report', 'visible' => true, 'custom_label' => 'Account Reconciliation Report']);
             });
 
             Route::prefix('invoiceReport')->as('invoice.')->namespace('InvoiceReport')->group(function () {

@@ -41,12 +41,23 @@ class UserDatatable extends ExportDataTableComponent
                 ->format(function($value, $row, Column $column){
                     if(userCanView('user.toggle')) {
                        return '<div class="form-check form-switch mb-3" dir="ltr">
-                                    <input wire:change="toggle('.$row->id.')" id="user{{ $classification->id }}" type="checkbox" class="form-check-input" id="customSwitch1" '.($value ? 'checked' : '').'>
-                                    <label class="form-check-label" for="customSwitch1">'.($value ? 'Active' : 'Inactive' ).'</label>
+                                    <input wire:change="toggle('.$row->id.')" id="userStatus'.$row->id.'" type="checkbox" class="form-check-input" '.($value ? 'checked' : '').'>
+                                    <label class="form-check-label" for="userStatus'.$row->id.'">'.($value ? 'Active' : 'Inactive' ).'</label>
                                 </div>';
                     }else{
                              return  $value ? 'Active' : 'Inactive';
                       }
+                })->html()
+                ->sortable(),
+            Column::make("Cashier", "is_cashier")
+                ->format(function($value, $row, Column $column){
+                    if(userCanView('user.toggle') || userCanView('user.edit')) {
+                        return '<div class="form-check form-switch mb-3" dir="ltr">
+                                    <input wire:change="toggleCashier('.$row->id.')" id="userCashier'.$row->id.'" type="checkbox" class="form-check-input" '.($value ? 'checked' : '').'>
+                                    <label class="form-check-label" for="userCashier'.$row->id.'">'.($value ? 'Cashier' : 'No').'</label>
+                                </div>';
+                    }
+                    return $value ? 'Cashier' : 'No';
                 })->html()
                 ->sortable(),
             Column::make("Phone Number", "phone")
@@ -74,6 +85,12 @@ class UserDatatable extends ExportDataTableComponent
     public function toggle(User $user)
     {
         $user->status = !$user->status;
+        $user->update();
+    }
+
+    public function toggleCashier(User $user): void
+    {
+        $user->is_cashier = !$user->is_cashier;
         $user->update();
     }
 

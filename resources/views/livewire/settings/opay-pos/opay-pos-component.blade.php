@@ -89,6 +89,19 @@
                                         <span wire:loading wire:target="edit({{ $terminal->id }})" class="spinner-border spinner-border-sm me-1" role="status"></span>
                                         <i wire:loading.remove wire:target="edit({{ $terminal->id }})" class="fas fa-pencil-alt"></i>
                                     </a>
+                                    @if($terminal->user_id)
+                                        <button
+                                            type="button"
+                                            class="btn btn-outline-warning btn-sm"
+                                            wire:click="detachCashier({{ $terminal->id }})"
+                                            wire:confirm="Detach {{ $terminal->user?->name ?? 'this cashier' }} from {{ $terminal->name }}?"
+                                            title="Detach Cashier from POS Terminal"
+                                        >
+                                            <span wire:loading wire:target="detachCashier({{ $terminal->id }})" class="spinner-border spinner-border-sm me-1" role="status"></span>
+                                            <i wire:loading.remove wire:target="detachCashier({{ $terminal->id }})" class="bx bx-user-x"></i>
+                                            Detach
+                                        </button>
+                                    @endif
                                 @endif
                             </td>
                         </tr>

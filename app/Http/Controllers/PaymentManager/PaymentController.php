@@ -31,6 +31,14 @@ class PaymentController extends Controller
         return setPageContent('payment.create', $data);
     }
 
+    public function account_reconciliation()
+    {
+        return setPageContent('payment.account_reconciliation', [
+            'title' => 'Account Reconciliation',
+            'subtitle' => 'Reconcile Expected vs Actual Cash, POS Terminal, Cheque, and Bank Account Totals',
+        ]);
+    }
+
 
     public function print_payment(Payment $payment)
     {

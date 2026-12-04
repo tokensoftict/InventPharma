@@ -64,6 +64,7 @@ class Creditpaymentlog extends Model
 		'invoicelog_id',
 		'amount',
 		'payment_date',
+		'department',
 		'description',
 	];
 
