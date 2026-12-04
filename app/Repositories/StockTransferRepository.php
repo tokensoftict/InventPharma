@@ -6,6 +6,7 @@ use App\Jobs\PushStockUpdateToServer;
 use App\Models\Stock;
 use App\Models\Stocktransfer;
 use App\Models\Stocktransferitem;
+use Illuminate\Support\Facades\DB;
 
 class StockTransferRepository
 {
@@ -58,7 +59,7 @@ class StockTransferRepository
                 'to' => $stocktransfer->to,
                 'status_id' => status("Draft"),
                 'note' => "",
-                'stocktransferitems' => collect([])->toJson()
+                'stocktransferitems' => []
             ];
         }else{
             return [
@@ -68,7 +69,7 @@ class StockTransferRepository
                 'to' => $stocktransfer->to,
                 'status_id' =>$stocktransfer->status_id,
                 'note' => "",
-                'stocktransferitems' => json_encode(self::parseTransferItems($stocktransfer->stocktransferitems))
+                'stocktransferitems' => self::parseTransferItems($stocktransfer->stocktransferitems)
             ];
         }
 
@@ -90,7 +91,10 @@ class StockTransferRepository
     {
         $transfer_item = [];
 
-        $items = $data['stocktransferitems'];
+        $items = $data['stocktransferitems'] ?? [];
+        if (is_string($items)) {
+            $items = json_decode($items, true) ?: [];
+        }
 
         unset($data['stocktransferitems']);
 
@@ -98,18 +102,31 @@ class StockTransferRepository
 
         foreach ($items as $stock)
         {
-            $sk = Stock::find($stock['stock_id']);
-            $batch = $sk->checkifStockcanTransfer( $stock['quantity'],$data['from'],$data['to']);
+            $stockId = $stock['stock_id'] ?? null;
+            $sk = $stockId ? Stock::find($stockId) : null;
+            if (! $sk) {
+                $errors[$stockId ?: 'unknown'] = 'Selected stock item no longer exists.';
+                continue;
+            }
 
-            if($batch === false)
+            $requestedQty = (float) ($stock['quantity'] ?? 0);
+            if ($requestedQty <= 0) {
+                $errors[$sk->id] = 'Transfer quantity for ' . $sk->name . ' must be greater than zero.';
+                continue;
+            }
+
+            $batch = $sk->checkifStockcanTransfer($requestedQty, $data['from'], $data['to']);
+
+            if($batch === false || count($batch) === 0)
             {
-                $errors[$stock['stock_id']] = "Insufficient quantity for ".$sk->name." Available qty is ".$sk->getCurrentlevel($data['from']);
+                $errors[$sk->id] = "Insufficient quantity for ".$sk->name." Available qty is ".$sk->getCurrentlevel($data['from']);
                 continue ;
             }
 
             $price_column = department_by_quantity_column($data['from'])->price_column;
 
-            $qty_ =0;
+            $qty_ = 0;
+            $b_id = null;
 
             foreach($batch as $batch_id=>$qty_trans) {
                 $b_id = $batch_id;
@@ -182,25 +199,17 @@ class StockTransferRepository
 
         $wrap_it = [];
 
-        $__stocks = $stocktransfer->stocktransferitems()->get()->toArray();
+        $groupedStocks = $stocktransfer->stocktransferitems()->get()->groupBy('stock_id');
 
-        foreach($__stocks as $stock){
-            $pro =$stocktransfer->stocktransferitems()->where("stock_id",$stock['stock_id'])->get();
-            $qty_ = 0;
-            if($pro->count() > 1){
-                foreach ($pro->toArray() as $p){
-                    $qty_+=$p['quantity'];
-                }
-            }else{
-                $qty_ = $stock['quantity'];
-            }
+        foreach ($groupedStocks as $stockId => $itemsForStock) {
+            $first = $itemsForStock->first();
+            $qty_ = $itemsForStock->sum('quantity');
 
             $wrap_it[] = [
-                "selling_price"=>$stock['selling_price'],
-                "quantity"=>$qty_,
-                "stock_id"=>$stock['stock_id']
+                "selling_price" => $first->selling_price,
+                "quantity" => $qty_,
+                "stock_id" => $stockId,
             ];
-
         }
 
         //after gathering the necessary data delete the old transfer items
@@ -227,8 +236,7 @@ class StockTransferRepository
 
             $batch = $sk->transfer_stock($transfer['quantity'], $from, $to, $stocktransfer);
 
-            $price_column = selling_price_column(department_by_quantity_column($from)->id);
-
+            $b_id = null;
             foreach ($batch as $batch_id => $qty_trans) {
                 $b_id = $batch_id;
             }
@@ -265,7 +273,10 @@ class StockTransferRepository
 
     public function delete(Stocktransfer $stocktransfer)
     {
-        return $stocktransfer->delete();
+        return DB::transaction(function () use ($stocktransfer) {
+            $stocktransfer->stocktransferitems()->delete();
+            return $stocktransfer->delete();
+        });
     }
 
 }

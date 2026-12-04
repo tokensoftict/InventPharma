@@ -38,6 +38,8 @@ class ShowStockTransfer extends Component
 
     public function complete()
     {
+        $this->authorize('complete', $this->stocktransfer);
+
         $complete = DB::transaction(function (){
            return (new StockTransferRepository())->complete($this->stocktransfer);
         });
@@ -77,6 +79,8 @@ class ShowStockTransfer extends Component
 
     public function delete()
     {
+        $this->authorize('delete', $this->stocktransfer);
+
         DB::transaction(function(){
             (new StockTransferRepository())->delete($this->stocktransfer);
         });

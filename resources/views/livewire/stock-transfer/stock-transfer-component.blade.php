@@ -63,7 +63,7 @@
                             </td>
                             <td class="text-center" x-text="item.location"></td>
                             <td class="text-center" x-text="item.label_qty"></td>
-                            <td class="text-end" x-text="money(item.cost_price ?? item.selling_price)"></td>
+                            <td class="text-end" x-text="money(item.selling_price ?? item.cost_price)"></td>
                             <td class="text-end" x-text="money(item.total)"></td>
                             <td><button class="btn btn-sm btn-primary" x-on:click="deleteItem(item.stock_id)">Delete</button></td>
                         </tr>
@@ -124,7 +124,7 @@
             errors : {},
             searchproduct : [],
             netTotal : 0,
-            stocktransferitems : @this.get('data.stocktransferitems') ? JSON.parse(@this.get('data.stocktransferitems'))  : [],
+            stocktransferitems : @js($data['stocktransferitems'] ?? []),
             totalTransfer(){
             this.netTotal = formatMoney(this.stocktransferitems.length > 0 ? this.stocktransferitems.reduce((result, item) => {
                 return result + item.total;
@@ -137,32 +137,46 @@
         },
             addItem()
             {
+                if (!this.selectedProduct || !this.selectedProduct.id) {
+                    alert("Please select a stock item first");
+                    return;
+                }
+
+                const qty = parseFloat(this.transferring_quantity);
+                if (isNaN(qty) || qty <= 0) {
+                    alert("Please enter a valid transferring quantity greater than zero");
+                    return;
+                }
+
                 if ((this.stocktransferitems.filter(e => e.stock_id === this.selectedProduct.id)).length > 0) {
                     alert("Stock already exists");
                     return;
                 }
 
-                if(parseInt(this.transferring_quantity) > parseInt(this.available_quantity))
+                if(qty > parseFloat(this.available_quantity))
                 {
                     alert("Insufficient Quantity to transfer, please check and try again");
                     return;
                 }
+
+                const unitPrice = parseFloat(this.selectedProduct.selling_price ?? this.selectedProduct.cost_price ?? 0);
 
                 this.stocktransferitems.push({
                     name : this.selectedProduct.name,
                     stock_id : this.selectedProduct.id,
                     selling_price : this.selectedProduct.selling_price,
                     location: this.selectedProduct.location,
-                    quantity : this.transferring_quantity,
-                    label_qty: {!!   ($this->to == 'retail' and $this->from != 'retail_store') ?  'this.transferring_quantity+"("+(this.transferring_quantity * this.selectedProduct.box)+")"' : 'this.transferring_quantity' !!}{{ "," }}
+                    quantity : qty,
+                    label_qty: {!!   (($this->to == 'retail' || $this->to == 'retail_store') and $this->from != 'retail_store') ?  'qty+"("+(qty * this.selectedProduct.box)+")"' : 'qty' !!}{{ "," }}
                     cost_price : this.selectedProduct.cost_price,
                     stockbatch_id : "",
-                    total : this.transferring_quantity * this.selectedProduct.cost_price,
+                    total : qty * unitPrice,
                     user_id : {{ auth()->id() }}
                 });
 
                 this.transferring_quantity = "";
                 this.available_quantity = "";
+                this.selectedProduct = {};
                 $('#select2').empty().trigger('change');
                 this.totalTransfer();
             },
@@ -215,16 +229,16 @@
                 }
                 this.errors = {};
                 let obj = this;
-                @this.set('data.status_id', '{{ status("Complete") }}', true);
+                @this.set('data.status_id', '{{ status("Approved") }}', true);
                 @this.set('data.user_id', '{{ auth()->id() }}', true);
                 @this.set('data.transfer_date', '{{ todaysDate() }}', true);
                 @this.set('data.stocktransferitems', this.stocktransferitems, true);
 
                 @this.completeTransfer().then(function(resp){
 
-                    if(resp.status !== true)
+                    if(!resp || resp.status !== true)
                     {
-                        obj.errors = resp.errors;
+                        obj.errors = (resp && resp.errors) ? resp.errors : {};
 
                     }else {
                         setTimeout(() => {
@@ -251,9 +265,9 @@
 
                 @this.draftTransfer().then(function(resp){
 
-                if(resp.status !== true)
+                if(!resp || resp.status !== true)
                 {
-                    obj.errors = resp.errors;
+                    obj.errors = (resp && resp.errors) ? resp.errors : {};
 
                 }else {
                     setTimeout(() => {

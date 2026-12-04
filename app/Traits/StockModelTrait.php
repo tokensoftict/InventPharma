@@ -564,6 +564,11 @@ trait StockModelTrait
     }
 
     public function checkifStockcanTransfer($qty,$from,$to){
+        $qty = (float) $qty;
+        if ($qty <= 0) {
+            return false;
+        }
+
         $batch_ids = [];
         foreach($this->stockbatches()->lockForUpdate()->where($from, ">","0")->orderBy("expiry_date","ASC")->get() as $batch){
             if($batch->$from - $qty < 0){
@@ -577,7 +582,7 @@ trait StockModelTrait
                 $batch_ids[$batch->id] = $qty;
                 $qty = 0;
             }
-            if($qty === 0){
+            if($qty <= 0.00001){
                 return $batch_ids;
             }
         }
@@ -585,17 +590,20 @@ trait StockModelTrait
     }
 
     public function transfer_stock($qty,$from,$to,$transfer){
+        $qty = (float) $qty;
         $batch_ids = [];
         $bincards = [];
+        $isRetailTarget = in_array($to, ['retail', 'retail_store'], true);
+
         foreach($this->stockbatches()->lockForUpdate()->where($from, ">","0")->orderBy("expiry_date","ASC")->get() as $batch){
             if($batch->$from - $qty < 0){
                 $ini = $batch->$from;
                 $qty = $qty - $batch->$from;
                 $batch_ids[$batch->id] =$batch->$from;
 
-                if($to == "retail"){
+                if($isRetailTarget){
                     $col = selling_price_column(department_by_quantity_column($from)->id);
-                    $batch->retail_cost_price = round(abs(divide($batch->stock->$col , $batch->stock->box)));
+                    $batch->retail_cost_price = round(abs(divide($this->$col , $this->box)));
                     $batch->$to =  $batch->$to + ($this->box * $batch->$from);
                     $batch->$from = 0;
                 }else{
@@ -604,6 +612,7 @@ trait StockModelTrait
                 }
                 $batch->update();
 
+                $inQty = $isRetailTarget ? ($this->box * $ini) : $ini;
 
                 $bincards[] = [
                     'bin_card_type'=>'APP//TRANSFER',
@@ -624,7 +633,7 @@ trait StockModelTrait
                     'bin_card_type'=>'APP//RECEIVED',
                     'bin_card_date'=>date('Y-m-d'),
                     'user_id'=>\auth()->id(),
-                    'in_qty'=>$ini,
+                    'in_qty'=>$inQty,
                     'stock_id'=>$this->id,
                     'stockbatch_id'=>$batch->id,
                     'to_department'=>$to,
@@ -636,16 +645,18 @@ trait StockModelTrait
                 ];
             }else{
                 $batch_ids[$batch->id] = $qty;
-                if($to == "retail"){
+                if($isRetailTarget){
                     $batch->$from = $batch->$from - $qty;
                     $col = selling_price_column(department_by_quantity_column($from)->id);
-                    $batch->retail_cost_price = round(abs(divide($batch->stock->$col , $batch->stock->box)));
-                    $batch->$to =  $batch->$to + ($batch->stock->box * $qty);
+                    $batch->retail_cost_price = round(abs(divide($this->$col , $this->box)));
+                    $batch->$to =  $batch->$to + ($this->box * $qty);
                 }else{
                     $batch->$from = $batch->$from - $qty;
                     $batch->$to = $batch->$to+ $qty;
                 }
                 $batch->update();
+
+                $inQty = $isRetailTarget ? ($this->box * $qty) : $qty;
 
                 $bincards[] = [
                     'bin_card_type'=>'APP//TRANSFER',
@@ -666,7 +677,7 @@ trait StockModelTrait
                     'bin_card_type'=>'APP//RECEIVED',
                     'bin_card_date'=>date('Y-m-d'),
                     'user_id'=>Auth::id(),
-                    'in_qty'=>$qty,
+                    'in_qty'=>$inQty,
                     'stock_id'=>$this->id,
                     'stockbatch_id'=>$batch->id,
                     'to_department'=>$to,
@@ -682,11 +693,13 @@ trait StockModelTrait
 
             $batch->stock->updateQuantity();
 
-            if($qty === 0){
+            if($qty <= 0.00001){
                 dispatch(new AddLogToProductBinCard($bincards));
                 return $batch_ids;
             }
         }
+
+        return $batch_ids;
     }
 
     public function getWholePriceAttribute()

@@ -21,6 +21,8 @@ class StockTransferDatatable extends ExportDataTableComponent
 
     public array $filters = [];
 
+    public array $errors = [];
+
     public function builder(): Builder
     {
         return Stocktransfer::query()->select('*')->with(['stocktransferitems'])->filterdata($this->filters);
@@ -85,6 +87,8 @@ class StockTransferDatatable extends ExportDataTableComponent
 
     public function complete(Stocktransfer $stocktransfer)
     {
+        $this->authorize('complete', $stocktransfer);
+
         $complete = DB::transaction(function () use($stocktransfer){
 
            return (new StockTransferRepository())->complete( $stocktransfer);
@@ -126,6 +130,8 @@ class StockTransferDatatable extends ExportDataTableComponent
 
     public function delete(Stocktransfer $stocktransfer)
     {
+       $this->authorize('delete', $stocktransfer);
+
        DB::transaction(function() use($stocktransfer){
            (new StockTransferRepository())->delete($stocktransfer);
        });

@@ -68,12 +68,12 @@
                         <th class="text-center">Location</th>
                         <th class="text-center">Selling Price</th>
                         <th class="text-center">Remaining Quantity</th>
-                        @if($this->stocktransfer->to == "retail")
+                        @if(in_array($this->stocktransfer->to, ["retail", "retail_store"], true))
                             <th class="text-center">Quantity(Retail Quantity)</th>
                         @else
                             <th class="text-center">Quantity</th>
                         @endif
-                        @if($this->stocktransfer->status_id == status("Complete"))
+                        @if($this->stocktransfer->status_id == status("Approved"))
                             <th class="text-center">Rem. Quantity</th>
                         @endif
                         <th class="text-end">Total Selling Price</th>
@@ -98,12 +98,12 @@
                             <td class="text-center">{{ $trans->stock->location }}</td>
                             <td class="text-center">{{ number_format($trans->selling_price,2) }}</td>
                             <td class="text-center">{{ $trans->rem_quantity }}</td>
-                            @if($this->stocktransfer->to == "retail")
+                            @if(in_array($this->stocktransfer->to, ["retail", "retail_store"], true))
                                 <td class="text-center">{{ $trans->quantity }}({{ $trans->quantity * $trans->stock->box }})</td>
                             @else
                                 <td class="text-center">{{ $trans->quantity }}</td>
                             @endif
-                            @if($this->stocktransfer->status_id == status('Complete'))
+                            @if($this->stocktransfer->status_id == status('Approved'))
                                 <td class="text-center">{{ $trans->rem_quantity }}</td>
                             @endif
                             <td class="text-end">{{ number_format(($trans->quantity * $trans->selling_price),2) }}</td>

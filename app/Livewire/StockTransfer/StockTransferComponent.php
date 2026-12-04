@@ -15,7 +15,7 @@ class StockTransferComponent extends Component
 
     public Stocktransfer $stocktransfer;
 
-    public $data;
+    public array $data = [];
 
     public  $from = NULL;
 
@@ -25,7 +25,14 @@ class StockTransferComponent extends Component
 
     public function mount()
     {
+        if (! isset($this->stocktransfer)) {
+            $this->stocktransfer = new Stocktransfer();
+        }
 
+        $this->stocktransfer->from = $this->from;
+        $this->stocktransfer->to = $this->to;
+
+        $this->data = StockTransferRepository::stockTransfer($this->stocktransfer);
     }
 
     public function boot(StockTransferRepository $stockTransferRepository)
@@ -35,11 +42,10 @@ class StockTransferComponent extends Component
 
     public function booted()
     {
-        $this->stocktransfer->from = $this->from;
-        $this->stocktransfer->to = $this->to;
-
-        $this->data = StockTransferRepository::stockTransfer($this->stocktransfer);
-
+        if (isset($this->stocktransfer)) {
+            $this->stocktransfer->from = $this->from;
+            $this->stocktransfer->to = $this->to;
+        }
     }
 
 
@@ -65,7 +71,7 @@ class StockTransferComponent extends Component
                 ];
             }
 
-            $this->data['stocktransferitems'] = json_encode($trns);
+            $this->data['stocktransferitems'] = $trns;
 
         }
 
@@ -76,6 +82,14 @@ class StockTransferComponent extends Component
 
     public function draftTransfer()
     {
+        if (isset($this->stocktransfer->id)) {
+            $this->authorize('update', $this->stocktransfer);
+        } else {
+            $this->authorize('create', Stocktransfer::class);
+        }
+
+        $this->data['from'] = $this->from;
+        $this->data['to'] = $this->to;
 
         $draft = DB::transaction(function(){
 
@@ -98,6 +112,8 @@ class StockTransferComponent extends Component
             return ['errors' =>  $draft, 'status'=>false];
 
         }else {
+            $this->stocktransfer = $draft;
+
             $this->alert(
                 "success",
                 "Stock Transfer",
@@ -117,12 +133,16 @@ class StockTransferComponent extends Component
 
     public function completeTransfer()
     {
-        $completed = DB::transaction(function(){
+        $this->authorize('complete', $this->stocktransfer);
+
+        $this->data['from'] = $this->from;
+        $this->data['to'] = $this->to;
+
+        $saved = DB::transaction(function(){
             return $this->stockTransferRepository->saveTransfer($this->stocktransfer, $this->data);
         });
 
-        $this->stocktransfer =  $completed;
-        if(is_array($completed))
+        if(is_array($saved))
         {
             $this->alert(
                 "error",
@@ -135,15 +155,31 @@ class StockTransferComponent extends Component
                 ]
             );
 
-            return ['errors' =>  $completed, 'status'=>false];
+            return ['errors' =>  $saved, 'status'=>false];
 
         }else {
+            $this->stocktransfer = $saved;
 
             $completed = DB::transaction(function(){
 
                 return $this->stockTransferRepository->complete($this->stocktransfer);
 
             });
+
+            if (is_array($completed)) {
+                $this->alert(
+                    "error",
+                    "Stock Transfer",
+                    [
+                        'position' => 'center',
+                        'timer' => 12000,
+                        'toast' => false,
+                        'text' =>  "An error occurred while completing this transfer, please check and adjust need items",
+                    ]
+                );
+
+                return ['errors' => $completed, 'status' => false];
+            }
 
             $this->stocktransfer = $completed;
 
