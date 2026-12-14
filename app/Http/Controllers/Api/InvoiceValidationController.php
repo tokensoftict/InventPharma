@@ -26,19 +26,7 @@ class InvoiceValidationController extends Controller
      */
     public function validateInvoice(Request $request): JsonResponse
     {
-        // Optional API Key / Tunnel Authentication
-        $apiKey = config('services.invoice_api.key', env('INVOICE_API_KEY', env('CF_TUNNEL_API_KEY')));
-        if (!empty($apiKey)) {
-            $providedKey = $request->header('X-API-KEY') ?? $request->bearerToken();
-            if ($providedKey !== $apiKey) {
-                return response()->json([
-                    'status' => false,
-                    'valid' => false,
-                    'message' => 'Unauthorized: Invalid or missing API key.',
-                ], 401);
-            }
-        }
-
+        // API key / tunnel authentication is enforced by the `tunnel.key` middleware.
         $validator = Validator::make($request->all(), [
             'department' => 'required|string',
             'customer_id' => 'nullable',
@@ -104,19 +92,7 @@ class InvoiceValidationController extends Controller
      */
     public function validatePurchaseLimits(Request $request): JsonResponse
     {
-        // Optional API Key / Tunnel Authentication
-        $apiKey = config('services.invoice_api.key', env('INVOICE_API_KEY', env('CF_TUNNEL_API_KEY')));
-        if (!empty($apiKey)) {
-            $providedKey = $request->header('X-API-KEY') ?? $request->bearerToken();
-            if ($providedKey !== $apiKey) {
-                return response()->json([
-                    'status' => false,
-                    'valid' => false,
-                    'message' => 'Unauthorized: Invalid or missing API key.',
-                ], 401);
-            }
-        }
-
+        // API key / tunnel authentication is enforced by the `tunnel.key` middleware.
         $validator = Validator::make($request->all(), [
             'department' => 'required|string',
             'customer_id' => 'required|integer|min:1',

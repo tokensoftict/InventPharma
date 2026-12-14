@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnsureApplicationIsActive;
 use App\Http\Middleware\PermitTask;
+use App\Http\Middleware\VerifyTunnelApiKey;
 use App\Services\Activation\ApplicationActivationService;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -27,6 +28,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'permit.task' => PermitTask::class,
             'app.active'  => EnsureApplicationIsActive::class,
+            'tunnel.key'  => VerifyTunnelApiKey::class,
         ]);
     })->withExceptions(function (Exceptions $exceptions) {
         //
