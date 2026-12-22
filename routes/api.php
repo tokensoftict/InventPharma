@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\CustomerPurchaseSummaryController;
 use App\Http\Controllers\Api\InvoiceValidationController;
+use App\Http\Controllers\Api\StockImageReconcileController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -28,10 +29,12 @@ Route::middleware('tunnel.key')->group(function () {
     Route::post('/invoice/validate', [InvoiceValidationController::class, 'validateInvoice'])->name('api.invoice.validate');
     Route::post('/invoice/validate-purchase-limits', [InvoiceValidationController::class, 'validatePurchaseLimits'])->name('api.invoice.validate-purchase-limits');
     Route::post('/customer/purchase-summary', CustomerPurchaseSummaryController::class)->name('api.customer.purchase-summary');
+    Route::post('/stocks/requeue-missing-images', StockImageReconcileController::class)->name('api.stocks.requeue-missing-images');
 
     Route::prefix('v1')->group(function () {
         Route::post('/invoice/validate', [InvoiceValidationController::class, 'validateInvoice'])->name('api.v1.invoice.validate');
         Route::post('/invoice/validate-purchase-limits', [InvoiceValidationController::class, 'validatePurchaseLimits'])->name('api.v1.invoice.validate-purchase-limits');
         Route::post('/customer/purchase-summary', CustomerPurchaseSummaryController::class)->name('api.v1.customer.purchase-summary');
+        Route::post('/stocks/requeue-missing-images', StockImageReconcileController::class)->name('api.v1.stocks.requeue-missing-images');
     });
 });
